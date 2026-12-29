@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Websites Dashboard</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#16191d;--mute:#5d6672;--line:#e1e5ea;--ok:#157347;--warn:#955800;--bad:#b3261e;--accent:#1a56db;--on:#fff;--chip:#eef1f5}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1216;--card:#181c22;--ink:#e8ebef;--mute:#98a2ae;--line:#2a3039;--ok:#4cc38a;--warn:#e0a03a;--bad:#f2766d;--accent:#7aa2ff;--on:#0f1216;--chip:#222831}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,Segoe UI,sans-serif}
+header,main{max-width:1200px;margin:0 auto;padding-inline:16px}
+header{padding-top:20px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+main{padding-bottom:48px}
+h1{font-size:22px;margin:0}
+h2{font-size:16px;margin:28px 0 8px}
+.sub{color:var(--mute);font-size:13px}
+a{color:var(--accent)}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:6px 14px;border-radius:8px;cursor:pointer}
+button[aria-pressed=true],.rbtn{background:var(--accent);border-color:var(--accent);color:var(--on)}
+button:disabled{opacity:.6;cursor:wait}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin:28px 0 0}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px;table-layout:fixed}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+th{font-size:13px;font-weight:600;color:var(--mute);background:var(--chip)}
+tr:last-child td{border-bottom:0}
+td small{display:block;color:var(--mute);font-size:13px}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+td small.bad{color:var(--bad)}td small.warn{color:var(--warn)}
+b{font-weight:600}
+details ul{margin:6px 0 0;padding-left:16px;color:var(--mute);font-size:13px}
+summary{cursor:pointer}
+.empty{color:var(--mute);padding:16px;margin:0}
+.notes{margin-top:28px;color:var(--mute);font-size:13px;max-width:75ch}
+@media (max-width:760px){
+  table,tbody,tr,td{display:block;width:auto}
+  thead,colgroup{display:none}
+  tr{padding:10px 12px;border-bottom:1px solid var(--line)}tr:last-child{border-bottom:0}
+  td{border:0;padding:3px 0}
+  td[data-l]::before{content:attr(data-l);display:block;color:var(--mute);font-size:12px;margin-top:4px}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Websites</h1>
+  <div class="sub"><span id="stamp" role="status"></span> <button id="refresh" class="rbtn">Refresh now</button></div>
+</header>
+<main>
+  <section id="prs"></section>
+  <nav id="filters" aria-label="Filter websites"></nav>
+  <section id="sites"></section>
+  <section class="notes" id="notes"></section>
+</main>
+<script>
+const DATA = /*__DATA__*/null;
+if (!DATA) document.querySelector("#sites").innerHTML = `<p class="empty">This is the blank template. Close it and double-click refresh.cmd.</p>`;
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const ago = (iso) => { const m = (Date.now() - Date.parse(iso)) / 6e4; return m < 60 ? "less than an hour ago" : m < 2880 ? plural(Math.round(m / 60), "hour") + " ago" : plural(Math.round(m / 1440), "day") + " ago"; };
+const fmt = (iso) => new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+const link = (u, t) => u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>` : esc(t);
+const all = DATA.groups.flatMap((g) => g.sites);
+
+const FILTERS = [
+  ["All websites", () => true],
+  ["Open pull requests", (s) => s.prs?.length],
+  ["Changes not deployed", (s) => s.waiting?.count],
+  ["Last deploy failed", (s) => s.deployed.failedAt],
+  ["Never deployed", (s) => !s.deployed.error && !s.deployed.at],
+];
+let filter = 0;
+
+function prs() {
+  const list = all.flatMap((s) => (s.prs || []).map((p) => ({ site: s.name, ...p }))).sort((a, b) => b.ready - a.ready || b.createdAt.localeCompare(a.createdAt));
+  const ready = list.filter((p) => p.ready).length;
+  $("#prs").innerHTML = `<h2>Pull requests to merge: ${ready} ready, ${list.length - ready} not ready</h2><div class="box">` + (list.length ? `<table>
+    <colgroup><col style="width:20%"><col style="width:42%"><col style="width:25%"><col style="width:13%"></colgroup>
+    <thead><tr><th>Website</th><th>Pull request</th><th>Can it be merged?</th><th>Opened</th></tr></thead><tbody>${list.map((p) => `<tr>
+    <td><b>${esc(p.site)}</b></td><td>${link(p.url, `#${p.number} ${p.title}`)}</td>
+    <td><b class="${p.ready ? "ok" : "bad"}">${p.ready ? "Ready to merge" : "Not ready"}</b><small>${esc(p.why)}</small></td>
+    <td data-l="Opened"><span title="${esc(fmt(p.createdAt))}">${ago(p.createdAt)}</span></td></tr>`).join("")}</tbody></table>` : `<p class="empty">No open pull requests on any website.</p>`) + `</div>`;
+}
+
+const when = (o) => o.error ? `<b class="bad">Could not check</b><small>${esc(o.error)}</small>` : `<b>${ago(o.at)}</b><small>${fmt(o.at)}</small>`;
+
+function deployed(d) {
+  if (d.error) return when(d);
+  const main = d.at ? when(d) + `<small${d.approx ? ` title="${esc(d.approx)}"` : ""}>${esc(d.via)}${d.approx ? ", approximate time" : ""}</small>` : `<b class="warn">Never deployed</b>`;
+  return main + (d.failedAt ? `<small class="bad">${d.failures > 1 ? `Last ${d.failures} deploys failed` : "Newer deploy failed"}, latest ${fmt(d.failedAt)}</small>` : "");
+}
+
+function waiting(s) {
+  const w = s.waiting, dirty = s.updated.dirty ? `<small class="warn">${plural(s.updated.dirty, "uncommitted file")}</small>` : "";
+  if (w?.error) return `<b class="bad">Could not check</b><small>${esc(w.error)}</small>`;
+  if (!w) return `<span class="sub">${s.deployed.at ? "Not tracked" : "Nothing live yet"}</span>` + dirty;
+  if (!w.count) return `<span class="ok">Up to date</span>` + dirty;
+  return `<details><summary><b class="warn">${w.more ? `${w.count}+ ${w.unit}s` : plural(w.count, w.unit)}</b></summary><ul>${w.items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul></details>` + dirty;
+}
+
+function sites() {
+  $("#filters").innerHTML = FILTERS.map(([n, f], i) => `<button data-i="${i}" aria-pressed="${i === filter}">${n} (${all.filter(f).length})</button>`).join("");
+  const html = DATA.groups.map((g) => {
+    const list = g.sites.filter(FILTERS[filter][1]).sort((a, b) => String(b.updated.at || "").localeCompare(String(a.updated.at || "")));
+    return list.length ? `<h2>${esc(g.name)}</h2><div class="box"><table>
+      <colgroup><col style="width:24%"><col style="width:26%"><col style="width:20%"><col style="width:19%"><col style="width:11%"></colgroup>
+      <thead><tr><th>Website</th><th>Last updated</th><th>Last deployed live</th><th>Not deployed yet</th><th>Open PRs</th></tr></thead><tbody>${list.map((s) => `<tr>
+      <td><b>${link(s.url, s.name)}</b>${s.note ? `<small>${esc(s.note)}</small>` : ""}<small>${s.repoUrl ? link(s.repoUrl, s.repo.split("/")[1] + " on GitHub") : "No GitHub repo"}</small></td>
+      <td data-l="Last updated">${when(s.updated)}<small>${esc(s.updated.what)}</small></td>
+      <td data-l="Last deployed live">${deployed(s.deployed)}</td>
+      <td data-l="Not deployed yet">${waiting(s)}</td>
+      <td data-l="Open PRs">${s.prs ? (s.prs.length ? link(s.repoUrl + "/pulls", s.prs.length + " open") : "None") : `<span class="sub">No repo</span>`}</td></tr>`).join("")}</tbody></table></div>` : "";
+  }).join("");
+  $("#sites").innerHTML = html || `<p class="empty">No websites match this filter.</p>`;
+}
+$("#filters").onclick = (e) => { const b = e.target.closest("button"); if (b) { filter = +b.dataset.i; sites(); $(`#filters [data-i="${filter}"]`).focus(); } };
+
+$("#stamp").textContent = `Checked ${fmt(DATA.generatedAt)}`;
+if (location.protocol === "file:" || !/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) $("#refresh").hidden = true;
+$("#refresh").onclick = async (e) => {
+  const b = e.target;
+  b.disabled = true; b.textContent = "Checking every site...";
+  try {
+    const r = await fetch("/refresh", { method: "POST" });
+    if (!r.ok) throw new Error(await r.text());
+    location.reload();
+  } catch (err) { b.disabled = false; b.textContent = "Refresh now"; $("#stamp").textContent = "Refresh failed: " + err.message; }
+};
+$("#notes").innerHTML = DATA.notes.map((n) => `<p class="warn">${esc(n)}</p>`).join("") + `
+  <p><b>Last updated</b> is the newest commit on the main branch, or on this PC for sites with no GitHub repo. <b>Not deployed yet</b> counts changes made after the live deploy, leaving out release stamps and status notes. For sites deployed from this PC, commits made within 15 minutes of the deploy are treated as part of it. Some may be documentation that never needs deploying.</p>
+  <p><b>Ready to merge</b> means no conflict and no failing checks. Open the pull request first to see whether it needs SQL or another pull request merged before it.</p>`;
+prs(); sites();
+</script>
+</body>
+</html>
